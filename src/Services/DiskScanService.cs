@@ -540,6 +540,9 @@ public class DiskScanService : BackgroundService, IAsyncDisposable
                 // Skip recycle bin, dot folders, and system folders so recycled/system copies
                 // are never re-discovered as new files (the source of the "47 files vs 21" inflation).
                 files = LibraryPathFilter.FilterExcluded(files);
+                // Skip release sample clips so a stray preview is never suggested
+                // as a pending import for a real event.
+                files = SampleFileFilter.FilterSamples(files, rootFolder.Path);
 
                 foreach (var filePath in files)
                 {

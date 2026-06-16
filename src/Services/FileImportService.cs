@@ -707,15 +707,21 @@ public class FileImportService : IFileImportService
 
         if (File.Exists(path))
         {
-            // Single file
-            if (IsVideoFile(path))
+            // Single file: judge only the filename (the caller pointed at this
+            // exact file, so a parent folder that happens to contain "sample"
+            // must not exclude it).
+            if (IsVideoFile(path) && !SampleFileFilter.IsSample(Path.GetFileName(path)))
                 files.Add(path);
         }
         else if (Directory.Exists(path))
         {
-            // Directory - search recursively
-            files.AddRange(Directory.GetFiles(path, "*.*", SearchOption.AllDirectories)
-                .Where(IsVideoFile));
+            // Directory - search recursively. Exclude release sample clips so
+            // the "largest file" pick below can't grab a tens-of-MB preview as
+            // the event when the real file is missing or still in archives.
+            files.AddRange(SampleFileFilter.FilterSamples(
+                Directory.GetFiles(path, "*.*", SearchOption.AllDirectories)
+                    .Where(IsVideoFile),
+                path));
         }
 
         return files;

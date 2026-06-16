@@ -71,9 +71,11 @@ public class LibraryImportService
             var settings = await GetMediaManagementSettingsAsync();
 
             var searchOption = includeSubfolders ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
-            var files = LibraryPathFilter.FilterExcluded(
-                    Directory.GetFiles(folderPath, "*.*", searchOption)
-                        .Where(f => VideoExtensions.Contains(Path.GetExtension(f).ToLower())))
+            var files = SampleFileFilter.FilterSamples(
+                    LibraryPathFilter.FilterExcluded(
+                        Directory.GetFiles(folderPath, "*.*", searchOption)
+                            .Where(f => VideoExtensions.Contains(Path.GetExtension(f).ToLower()))),
+                    folderPath)
                 .ToList();
 
             result.TotalFiles = files.Count;

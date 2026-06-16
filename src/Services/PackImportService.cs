@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Sportarr.Api.Data;
+using Sportarr.Api.Helpers;
 using Sportarr.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -1036,13 +1037,19 @@ public class PackImportService
 
         if (File.Exists(path))
         {
-            if (IsVideoFile(path))
+            // Single file: judge only the filename so a parent folder that
+            // happens to contain "sample" can't exclude an explicit target.
+            if (IsVideoFile(path) && !SampleFileFilter.IsSample(Path.GetFileName(path)))
                 files.Add(path);
         }
         else if (Directory.Exists(path))
         {
-            files.AddRange(Directory.GetFiles(path, "*.*", SearchOption.AllDirectories)
-                .Where(IsVideoFile));
+            // Exclude release sample clips so a pack's per-event matching never
+            // hardlinks a tiny preview in place of the real session.
+            files.AddRange(SampleFileFilter.FilterSamples(
+                Directory.GetFiles(path, "*.*", SearchOption.AllDirectories)
+                    .Where(IsVideoFile),
+                path));
         }
 
         return files;
