@@ -817,10 +817,23 @@ app.MapPost("/api/leagues/{id:int}/scan", async (int id, SportarrDbContext db, I
     if (league == null)
         return Results.NotFound(new { error = "League not found" });
 
-    // Get root folders from media management settings
-    var settings = await db.MediaManagementSettings.FirstOrDefaultAsync();
-    if (settings?.RootFolders == null || settings.RootFolders.Count == 0)
+    // Root folders live in the RootFolders table — that's what the UI writes
+    // to and what every other path (health check, league add, imports) reads.
+    // The MediaManagementSettings.RootFolders JSON column is only a cache that
+    // gets backfilled as a side effect of a successful import, so reading it
+    // here used to report "No root folders configured" right after a folder was
+    // added (or deleted and re-added) until the first import happened to sync
+    // it. Read the authoritative table instead.
+    var rootFolders = await db.RootFolders.ToListAsync();
+    if (rootFolders.Count == 0)
         return Results.BadRequest(new { error = "No root folders configured. Go to Settings > Media Management to add a root folder." });
+
+    // Still load settings for the league-folder naming format (defaulting if
+    // the settings row doesn't exist yet).
+    var settings = await db.MediaManagementSettings.FirstOrDefaultAsync();
+    var leagueFolderFormat = string.IsNullOrEmpty(settings?.LeagueFolderFormat)
+        ? "{Series}"
+        : settings.LeagueFolderFormat;
 
     var videoExtensions = new HashSet<string>(SupportedExtensions.Video, StringComparer.OrdinalIgnoreCase);
 
@@ -849,9 +862,9 @@ app.MapPost("/api/leagues/{id:int}/scan", async (int id, SportarrDbContext db, I
         StringComparer.OrdinalIgnoreCase);
 
     var pendingImports = new List<(PendingImport Import, ImportSuggestion? Suggestion)>();
-    var leagueFolderName = settings.LeagueFolderFormat.Replace("{Series}", league.Name);
+    var leagueFolderName = leagueFolderFormat.Replace("{Series}", league.Name);
 
-    foreach (var rootFolder in settings.RootFolders)
+    foreach (var rootFolder in rootFolders)
     {
         // Scan league-specific folder within root folder
         var leaguePath = Path.Combine(rootFolder.Path, leagueFolderName);
