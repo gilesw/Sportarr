@@ -452,8 +452,17 @@ AgentInstaller.Install(dataPath, isWindowsPlatform);
 
 // Configure middleware pipeline
 
-// URL Base support for reverse proxy setups (e.g., /sportarr)
-// Must be configured early in the pipeline, before routing
+// URL Base support for reverse proxy setups (e.g., /sportarr).
+// Must be configured early in the pipeline, before routing.
+//
+// The normalized value is captured once at startup and reused for BOTH the
+// path stripping here AND the index.html asset rewriting / initialize.json
+// below, so the app can never end up half-applied. (Previously UsePathBase was
+// fixed at startup while the asset rewriting re-read the config per request, so
+// changing URL Base without restarting rewrote asset links to /sportarr while
+// the prefix was never stripped — which broke even direct host:port access
+// until a restart.) Changing URL Base therefore requires a restart, as in the
+// other *arr apps; the Settings page says so.
 string configuredUrlBase = "";
 {
     var configService = app.Services.GetRequiredService<Sportarr.Api.Services.ConfigService>();
@@ -552,16 +561,13 @@ app.Use(async (context, next) =>
         {
             var html = await File.ReadAllTextAsync(indexPath);
 
-            // Get the configured URL base
+            // Use the startup-captured URL base so the rewritten asset paths
+            // always agree with UsePathBase above (changing it needs a restart).
             var configService = context.RequestServices.GetRequiredService<Sportarr.Api.Services.ConfigService>();
             var config = await configService.GetConfigAsync();
-            var urlBase = config.UrlBase?.Trim() ?? "";
+            var urlBase = configuredUrlBase;
             if (!string.IsNullOrEmpty(urlBase))
             {
-                if (!urlBase.StartsWith("/"))
-                    urlBase = "/" + urlBase;
-                urlBase = urlBase.TrimEnd('/');
-
                 // Inject the full window.Sportarr object before the first script tag.
                 // axios.create() in the frontend reads urlBase + apiRoot at module-load
                 // time, and the X-Api-Key interceptor reads apiKey per request. Setting
@@ -618,14 +624,9 @@ app.MapGet("/initialize.json", async (HttpContext httpContext, Sportarr.Api.Serv
 {
     // Get API key from config.xml (same source that authentication uses)
     var config = await configService.GetConfigAsync();
-    // Ensure urlBase is properly formatted (starts with / if not empty, no trailing /)
-    var urlBase = config.UrlBase?.Trim() ?? "";
-    if (!string.IsNullOrEmpty(urlBase))
-    {
-        if (!urlBase.StartsWith("/"))
-            urlBase = "/" + urlBase;
-        urlBase = urlBase.TrimEnd('/');
-    }
+    // Use the startup-captured URL base so the value the SPA bootstraps with
+    // matches the path stripping (UsePathBase). Changing it requires a restart.
+    var urlBase = configuredUrlBase;
     // Only expose the master API key to callers who are allowed to have it. When UI auth
     // is enabled (forms/basic/external), an unauthenticated client must NOT be able to read
     // the key here, or it would defeat the auth the user turned on. The web UI receives the
