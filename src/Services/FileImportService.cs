@@ -98,6 +98,21 @@ public class FileImportService : IFileImportService
         _logger.LogInformation("Starting import for download: {Title} (ID: {DownloadId})",
             download.Title, download.DownloadId);
 
+        // Make sure the download row is tracked before we mutate its status.
+        // The background monitor reuses one scoped DbContext for every download
+        // in a poll, and the catch block below detaches everything except the
+        // download whose import just failed — which leaves the *other*
+        // still-to-process downloads in that same poll detached. If this row is
+        // detached, its status transitions (Importing, then Imported/Failed)
+        // would silently not persist and it would be reprocessed every poll.
+        // Re-track only the single entity (no graph walk, so a stale Event
+        // navigation isn't dragged in). Skip transient rows: manual import
+        // builds a DownloadQueueItem with Id == 0 that must not be inserted.
+        if (download.Id != 0 && _db.Entry(download).State == EntityState.Detached)
+        {
+            _db.Entry(download).State = EntityState.Unchanged;
+        }
+
         // Update status to importing
         download.Status = DownloadStatus.Importing;
         await _db.SaveChangesAsync();
@@ -409,12 +424,24 @@ public class FileImportService : IFileImportService
 
             // Create import history record
             // Note: Use actualFileSize captured BEFORE transfer - source file no longer exists after move
+            // Set the FK ids ONLY — do not also assign the Event /
+            // DownloadQueueItem navigation objects. eventInfo is already
+            // tracked (loaded at the top of this method) and the relationship
+            // is fully expressed by the ids. Assigning the navigations made
+            // Add() walk the graph and try to track download.Event, which —
+            // when the scoped context had separately reloaded that event as a
+            // different instance (the monitor reuses one context per poll and
+            // the failure path detaches entities) — collided with eventInfo and
+            // threw "another instance with the same key value for {'Id'} is
+            // already being tracked", failing every import.
             var history = new ImportHistory
             {
                 EventId = eventInfo.Id,
-                Event = eventInfo,
-                DownloadQueueItemId = download.Id,
-                DownloadQueueItem = download,
+                // Manual import passes a transient DownloadQueueItem (Id == 0)
+                // that was never persisted; record no link rather than a
+                // dangling FK (or, as the navigation form did, a phantom queue
+                // row inserted as a side effect of the import).
+                DownloadQueueItemId = download.Id != 0 ? download.Id : (int?)null,
                 SourcePath = sourceFile,
                 DestinationPath = destinationPath,
                 Quality = qualityString,
