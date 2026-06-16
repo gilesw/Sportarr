@@ -592,7 +592,35 @@ public class DownloadClientService : IDownloadClientService
     private async Task<string?> AddToTransmissionAsync(DownloadClient config, string url, string category, double? seedRatioLimit = null, int? seedTimeLimitMinutes = null)
     {
         var client = GetTransmissionClient(config);
-        return await client.AddTorrentAsync(config, url, category, seedRatioLimit, seedTimeLimitMinutes);
+
+        // Magnets go straight to Transmission via 'filename' — it resolves them
+        // itself and torrent-add returns immediately.
+        if (TorrentHashHelper.IsMagnet(url))
+        {
+            return await client.AddTorrentAsync(config, url, category, seedRatioLimit, seedTimeLimitMinutes);
+        }
+
+        // For an HTTP .torrent link, fetch the bytes here and send them as
+        // base64 'metainfo' rather than handing Transmission the URL. If
+        // Transmission fetches the URL itself it does so *inside* torrent-add,
+        // blocking the RPC call until the fetch finishes — and indexer/proxy
+        // links that are slow, IP-scoped, or one-time-use make that fetch hang
+        // until the RPC times out (the reported "torrent-add cancelled after
+        // 30s"). Fetching here also reuses Sportarr's own auth/headers for the
+        // link, the same approach already used for rTorrent.
+        byte[] torrentBytes;
+        try
+        {
+            var http = CreateHttpClient(config.DisableSslCertificateValidation);
+            torrentBytes = await http.GetByteArrayAsync(url);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[Download Client] Failed to fetch .torrent file for Transmission from {Url}", url);
+            return null;
+        }
+
+        return await client.AddTorrentFromMetainfoAsync(config, torrentBytes, category, seedRatioLimit, seedTimeLimitMinutes);
     }
 
     private async Task<string?> AddToDelugeAsync(DownloadClient config, string url, string category, double? seedRatioLimit = null, int? seedTimeLimitMinutes = null)
