@@ -919,6 +919,30 @@ public static class DatabaseInitializer
             Console.WriteLine($"[Sportarr] Warning: Could not verify EnableMultiPartEpisodes column: {ex.Message}");
         }
 
+        // Drop the legacy MediaManagementSettings.RootFolders JSON column.
+        // Root folders now live solely in the RootFolders table (the source of
+        // truth the UI writes to). The JSON copy was a denormalized cache that
+        // only synced as a side effect of an import, so it went stale right
+        // after a folder was added and produced false "No root folders
+        // configured" errors. Requires SQLite 3.35+ (DROP COLUMN); the bundled
+        // Microsoft.Data.Sqlite engine satisfies that.
+        try
+        {
+            var checkRootFoldersCol = "SELECT COUNT(*) FROM pragma_table_info('MediaManagementSettings') WHERE name='RootFolders'";
+            var rootFoldersColExists = db.Database.SqlQueryRaw<int>(checkRootFoldersCol).AsEnumerable().FirstOrDefault();
+
+            if (rootFoldersColExists > 0)
+            {
+                Console.WriteLine("[Sportarr] Removing legacy MediaManagementSettings.RootFolders column (root folders now live in the RootFolders table)...");
+                db.Database.ExecuteSqlRaw(@"ALTER TABLE ""MediaManagementSettings"" DROP COLUMN ""RootFolders""");
+                Console.WriteLine("[Sportarr] MediaManagementSettings.RootFolders column removed");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Sportarr] Warning: Could not remove legacy MediaManagementSettings.RootFolders column: {ex.Message}");
+        }
+
         // Ensure Events.BroadcastDate column exists.
         // The seeding code above marks every migration in the assembly as
         // applied for legacy EnsureCreated() databases - including newer

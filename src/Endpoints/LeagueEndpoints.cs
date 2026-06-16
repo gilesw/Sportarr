@@ -817,13 +817,9 @@ app.MapPost("/api/leagues/{id:int}/scan", async (int id, SportarrDbContext db, I
     if (league == null)
         return Results.NotFound(new { error = "League not found" });
 
-    // Root folders live in the RootFolders table — that's what the UI writes
-    // to and what every other path (health check, league add, imports) reads.
-    // The MediaManagementSettings.RootFolders JSON column is only a cache that
-    // gets backfilled as a side effect of a successful import, so reading it
-    // here used to report "No root folders configured" right after a folder was
-    // added (or deleted and re-added) until the first import happened to sync
-    // it. Read the authoritative table instead.
+    // Root folders live in the RootFolders table — the single source of truth
+    // the UI writes to and what every path (health check, league add, imports)
+    // reads.
     var rootFolders = await db.RootFolders.ToListAsync();
     if (rootFolders.Count == 0)
         return Results.BadRequest(new { error = "No root folders configured. Go to Settings > Media Management to add a root folder." });
@@ -961,7 +957,7 @@ app.MapPost("/api/leagues/{id:int}/scan", async (int id, SportarrDbContext db, I
     if (pendingPaths.Count > 0)
     {
         var leagueFolders = new List<string>();
-        foreach (var rootFolder in settings.RootFolders)
+        foreach (var rootFolder in rootFolders)
         {
             var lp = Path.Combine(rootFolder.Path, leagueFolderName);
             if (Directory.Exists(lp)) leagueFolders.Add(lp);

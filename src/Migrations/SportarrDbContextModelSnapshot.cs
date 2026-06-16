@@ -2286,10 +2286,6 @@ namespace Sportarr.Api.Migrations
                     b.Property<bool>("ReplaceIllegalCharacters")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("RootFolders")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("SeasonFolderFormat")
                         .IsRequired()
                         .HasColumnType("TEXT");

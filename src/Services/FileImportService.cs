@@ -282,7 +282,8 @@ public class FileImportService : IFileImportService
 
             // Build destination path (use actual file size for debrid symlink compatibility)
             // Pass download.Quality to preserve quality info from original release title (not re-parsed from downloaded filename)
-            var rootFolder = await GetRootFolderForLeagueAsync(settings, eventInfo.League, actualFileSize);
+            var rootFolders = await RootFolderLoader.LoadAsync(_db, _diskSpaceService);
+        var rootFolder = await GetRootFolderForLeagueAsync(settings, rootFolders, eventInfo.League, actualFileSize);
             var destinationPath = await BuildDestinationPath(settings, eventInfo, parsed, fileInfo.Extension, rootFolder, sourceFile, download.Part, download.Quality);
 
             _logger.LogInformation("Destination path: {Path}", destinationPath);
@@ -1452,16 +1453,16 @@ public class FileImportService : IFileImportService
     /// leagues that were added before the binding existed or whose bound
     /// root folder has since been removed / become inaccessible.
     /// </summary>
-    private Task<string> GetRootFolderForLeagueAsync(MediaManagementSettings settings, League? league, long fileSize)
+    private Task<string> GetRootFolderForLeagueAsync(MediaManagementSettings settings, List<RootFolder> rootFolders, League? league, long fileSize)
     {
-        if (settings.RootFolders == null || settings.RootFolders.Count == 0)
+        if (rootFolders == null || rootFolders.Count == 0)
         {
             throw new Exception("No root folders configured");
         }
 
         if (league?.RootFolderId is int boundId)
         {
-            var bound = settings.RootFolders.FirstOrDefault(rf => rf.Id == boundId);
+            var bound = rootFolders.FirstOrDefault(rf => rf.Id == boundId);
             if (bound != null && bound.Accessible)
             {
                 return Task.FromResult(bound.Path);
@@ -1474,7 +1475,7 @@ public class FileImportService : IFileImportService
                 league.Id, league.Name, boundId);
         }
 
-        return Task.FromResult(SelectRootFolderByFreeSpace(settings, fileSize));
+        return Task.FromResult(SelectRootFolderByFreeSpace(settings, rootFolders, fileSize));
     }
 
     /// <summary>
@@ -1482,24 +1483,24 @@ public class FileImportService : IFileImportService
     /// without a RootFolderId binding so existing setups keep importing.
     /// New code should prefer GetRootFolderForLeagueAsync.
     /// </summary>
-    private string SelectRootFolderByFreeSpace(MediaManagementSettings settings, long fileSize)
+    private string SelectRootFolderByFreeSpace(MediaManagementSettings settings, List<RootFolder> rootFolders, long fileSize)
     {
-        var rootFolders = settings.RootFolders
+        var accessibleRoots = rootFolders
             .Where(rf => rf.Accessible)
             .OrderByDescending(rf => rf.FreeSpace)
             .ToList();
 
-        if (rootFolders.Count == 0)
+        if (accessibleRoots.Count == 0)
         {
             throw new Exception("No accessible root folders configured");
         }
 
         var fileSizeMB = fileSize / 1024 / 1024;
-        var folder = rootFolders.FirstOrDefault(rf => rf.FreeSpace > fileSizeMB + settings.MinimumFreeSpace);
+        var folder = accessibleRoots.FirstOrDefault(rf => rf.FreeSpace > fileSizeMB + settings.MinimumFreeSpace);
 
         if (folder == null)
         {
-            folder = rootFolders.First();
+            folder = accessibleRoots.First();
             _logger.LogWarning("No root folder has enough free space, using folder with most space: {Path}", folder.Path);
         }
 
@@ -1699,7 +1700,6 @@ public class FileImportService : IFileImportService
             // Create default settings with granular folder options
             settings = new MediaManagementSettings
             {
-                RootFolders = new List<RootFolder>(),
                 RenameFiles = true,
                 StandardFileFormat = "{Series} - {Season}{Episode}{Part} - {Event Title} - {Quality Full}",
                 // Granular folder settings - default: league/season folders enabled, event folders disabled
@@ -1724,35 +1724,8 @@ public class FileImportService : IFileImportService
         settings.SkipFreeSpaceCheck = config.SkipFreeSpaceCheck;
         settings.MinimumFreeSpace = config.MinimumFreeSpace;
 
-        // IMPORTANT: Load root folders from separate RootFolders table
-        // The UI saves root folders to DbSet<RootFolder>, not to the JSON column in MediaManagementSettings
-        var rootFolders = await _db.RootFolders.ToListAsync();
-        if (rootFolders.Any())
-        {
-            _logger.LogInformation("Loaded {Count} root folders from database", rootFolders.Count);
-
-            // Refresh Accessible/FreeSpace/TotalSpace from disk. The columns
-            // are no longer persisted (they only produced drift between row
-            // and reality), so the loaded entities arrive with defaults and
-            // we fill in the live values here.
-            _diskSpaceService.RefreshLiveState(rootFolders);
-
-            foreach (var folder in rootFolders.Where(rf => !rf.Accessible))
-            {
-                _logger.LogWarning("Root folder is not accessible: {Path}. " +
-                    "If using Docker, check volume mappings match between download client and Sportarr.", folder.Path);
-            }
-
-            var accessibleCount = rootFolders.Count(rf => rf.Accessible);
-            _logger.LogInformation("{AccessibleCount}/{TotalCount} root folders are accessible", accessibleCount, rootFolders.Count);
-
-            settings.RootFolders = rootFolders;
-        }
-        else
-        {
-            _logger.LogWarning("No root folders configured in database. Import will fail. Please configure root folders in Settings > Media Management.");
-        }
-
+        // Root folders are NOT part of these settings — they live in the
+        // RootFolders table and are loaded via RootFolderLoader where needed.
         return settings;
     }
 

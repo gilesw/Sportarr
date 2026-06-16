@@ -937,13 +937,10 @@ public class SportarrDbContext : DbContext
             entity.HasKey(m => m.Id);
             entity.Property(m => m.StandardFileFormat).IsRequired().HasMaxLength(500);
             entity.Property(m => m.EventFolderFormat).IsRequired().HasMaxLength(500);
-            entity.Property(m => m.RootFolders).HasConversion(
-                v => System.Text.Json.JsonSerializer.Serialize(v, JsonSerializerOptionsProvider.Database),
-                v => System.Text.Json.JsonSerializer.Deserialize<List<RootFolder>>(v, JsonSerializerOptionsProvider.Database) ?? new List<RootFolder>()
-            ).Metadata.SetValueComparer(new ValueComparer<List<RootFolder>>(
-                (c1, c2) => c1 != null && c2 != null && c1.SequenceEqual(c2),
-                c => c.Aggregate(0, (a, v) => HashCode.Combine(a, v.GetHashCode())),
-                c => c.ToList()));
+            // Root folders are NOT stored here. They live in the RootFolders
+            // table (DbSet<RootFolder>), which is the single source of truth the
+            // UI writes to. The former RootFolders JSON column on this entity was
+            // a denormalized cache that drifted; it has been removed.
         });
 
         // ImportHistory configuration
