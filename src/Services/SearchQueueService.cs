@@ -200,9 +200,21 @@ public class SearchQueueService
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SportarrDbContext>();
 
-        // Get all monitored events for this league that need files
+        // Get all monitored events for this league that need files, but skip events
+        // that haven't started yet (+1h buffer) and postponed/cancelled events -
+        // mirroring the per-season search. A whole-league search must not grab
+        // releases for FUTURE events: a country that's revisited later in the season
+        // (e.g. a future US GP at Austin or a future Spanish GP) would otherwise pull
+        // in an earlier, different race's release. A single-event manual search goes
+        // through a different path and is intentionally left unfiltered, so a user can
+        // still force a future event deliberately.
+        var searchableCutoff = DateTime.UtcNow - TimeSpan.FromHours(1);
         var events = await db.Events
-            .Where(e => e.LeagueId == leagueId && e.Monitored && !e.HasFile)
+            .Where(e => e.LeagueId == leagueId && e.Monitored && !e.HasFile
+                && e.EventDate <= searchableCutoff
+                && e.Status != "Postponed" && e.Status != "postponed"
+                && e.Status != "Cancelled" && e.Status != "cancelled"
+                && e.Status != "Canceled" && e.Status != "canceled")
             .ToListAsync();
 
         var league = await db.Leagues.FindAsync(leagueId);
