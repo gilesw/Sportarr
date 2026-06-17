@@ -288,6 +288,21 @@ public class ReleaseMatchScorer
     }
 
     /// <summary>
+    /// Whole-word containment check for motorsport location / alias detection.
+    /// Plain String.Contains let short circuit aliases match INSIDE unrelated
+    /// words: Belgium's "Spa" inside "Spain"/"Spanish", and Britain's "UK" inside
+    /// "Suzuka". That false-flagged the correct race as a different location and
+    /// hard-rejected it (score 0). The token is normalized the same way as the
+    /// haystack so multi-word aliases ("Red Bull Ring") still line up.
+    /// </summary>
+    private bool ContainsLocationWord(string normalizedHaystack, string token)
+    {
+        var normalizedToken = NormalizeTitle(token);
+        if (string.IsNullOrEmpty(normalizedToken)) return false;
+        return GetWordBoundaryRegex(normalizedToken).IsMatch(normalizedHaystack);
+    }
+
+    /// <summary>
     /// Calculate match score for a release against an event.
     /// Returns 0-100, higher is better.
     /// </summary>
@@ -1009,14 +1024,14 @@ public class ReleaseMatchScorer
         var eventLocations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (location, aliases) in motorsportLocations)
         {
-            if (normalizedEvent.Contains(location, StringComparison.OrdinalIgnoreCase))
+            if (ContainsLocationWord(normalizedEvent, location))
             {
                 eventLocations.Add(location);
                 continue;
             }
             foreach (var alias in aliases)
             {
-                if (normalizedEvent.Contains(alias, StringComparison.OrdinalIgnoreCase))
+                if (ContainsLocationWord(normalizedEvent, alias))
                 {
                     eventLocations.Add(location);
                     break;
@@ -1065,7 +1080,7 @@ public class ReleaseMatchScorer
                 continue;
 
             // Check if this different location appears in the release
-            if (normalizedRelease.Contains(location, StringComparison.OrdinalIgnoreCase))
+            if (ContainsLocationWord(normalizedRelease, location))
             {
                 // Before flagging as conflict, check if this release location is a PARENT
                 // of any event location in the hierarchy
@@ -1081,7 +1096,7 @@ public class ReleaseMatchScorer
 
             foreach (var alias in aliases)
             {
-                if (normalizedRelease.Contains(alias, StringComparison.OrdinalIgnoreCase))
+                if (ContainsLocationWord(normalizedRelease, alias))
                 {
                     // Same check for aliases
                     if (LocationHierarchy.TryGetValue(location, out var childLocations))

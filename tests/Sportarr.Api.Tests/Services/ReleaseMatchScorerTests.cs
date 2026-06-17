@@ -255,4 +255,79 @@ public class ReleaseMatchScorerTests
         score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
             because: "both headliner surnames appear in the release for a numberless Fight Night event");
     }
+
+    /// <summary>
+    /// User-reported case: the Spanish Grand Prix at Circuit de Barcelona-Catalunya.
+    /// A release that (correctly) mentions "Spain" was hard-rejected with score 0
+    /// because the location check matched Belgium's circuit alias "Spa" as a
+    /// substring of "Spain". The Barcelona-Catalunya GP IS in Spain, so this must
+    /// score above the minimum.
+    /// </summary>
+    [Fact]
+    public void SpanishGp_WithSpainInTitle_ScoresAboveMinimum()
+    {
+        var evt = new Event
+        {
+            Id = 1,
+            Title = "Barcelona-Catalunya Grand Prix - Race",
+            Sport = "Motorsport",
+            EventDate = new DateTime(2026, 6, 14, 13, 0, 0, DateTimeKind.Utc),
+            League = new League { Id = 1, Name = "Formula 1", Sport = "Motorsport" }
+        };
+
+        var releaseTitle = "Formula 1 - S2026E41 - Barcelona-Catalunya Grand Prix - Race - 2026x07.Spain.SkyF1HD.SD-smcgill1969";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
+            because: "the Barcelona-Catalunya GP is in Spain - 'Spain' must not be mistaken for Belgium's 'Spa' circuit");
+    }
+
+    /// <summary>
+    /// Same bug via the demonym "Spanish" (contains the "Spa" substring too).
+    /// </summary>
+    [Fact]
+    public void SpanishGp_WithSpanishInTitle_ScoresAboveMinimum()
+    {
+        var evt = new Event
+        {
+            Id = 1,
+            Title = "Barcelona-Catalunya Grand Prix - Race",
+            Sport = "Motorsport",
+            EventDate = new DateTime(2026, 6, 14, 13, 0, 0, DateTimeKind.Utc),
+            League = new League { Id = 1, Name = "Formula 1", Sport = "Motorsport" }
+        };
+
+        var releaseTitle = "Formula 1 - S2026E41 - Barcelona-Catalunya Grand Prix - Race - Spanish Sky 1080p50fps-SportVideo";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
+            because: "'Spanish' also contains the 'Spa' substring and must not trigger a Belgium location conflict");
+    }
+
+    /// <summary>
+    /// Negative control: a genuinely different location (Monaco) for the same
+    /// Barcelona-Catalunya event must STILL be rejected. This proves the word-
+    /// boundary fix tightened the substring matching without disabling the real
+    /// wrong-location hard-reject.
+    /// </summary>
+    [Fact]
+    public void SpanishGp_DifferentLocationRelease_ScoresZero()
+    {
+        var evt = new Event
+        {
+            Id = 1,
+            Title = "Barcelona-Catalunya Grand Prix - Race",
+            Sport = "Motorsport",
+            EventDate = new DateTime(2026, 6, 14, 13, 0, 0, DateTimeKind.Utc),
+            League = new League { Id = 1, Name = "Formula 1", Sport = "Motorsport" }
+        };
+
+        var releaseTitle = "Formula 1 - S2026E38 - Monaco Grand Prix - Race - 2026x05.Monaco.SkyF1HD.1080p-smcgill1969";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().Be(0, because: "a Monaco release is the wrong race for the Barcelona-Catalunya GP and must hard-reject");
+    }
 }
