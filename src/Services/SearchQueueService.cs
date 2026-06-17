@@ -218,14 +218,20 @@ public class SearchQueueService
             // e.g., Fight Night events don't have "Early Prelims"
             // IsFightingSport (not == "Fighting") so the hub's "Combat" label
             // also queues per-part searches; an exact match skipped them.
-            if (EventPartDetector.IsFightingSport(evt.Sport ?? "") && !string.IsNullOrEmpty(evt.MonitoredParts))
+            // Inherit the league's MonitoredParts when the event doesn't override it
+            // (evt.MonitoredParts == null means "use the league default"), matching RSS
+            // sync and the documented model. Without this fallback a league-level
+            // "Main Card only" setting was ignored and the event fell through to a
+            // part-less search that could grab unmonitored pre-lims.
+            var effectiveMonitoredParts = evt.MonitoredParts ?? league?.MonitoredParts;
+            if (EventPartDetector.IsFightingSport(evt.Sport ?? "") && !string.IsNullOrEmpty(effectiveMonitoredParts))
             {
                 // Get valid segments for this event type (Fight Night vs PPV)
                 var validSegments = EventPartDetector.GetSegmentDefinitions(evt.Sport, evt.Title, evt.League?.Name);
                 var validPartNames = validSegments.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
                 // Order parts by priority: Main Card first, then Prelims, then Early Prelims, then Post Show
-                var parts = evt.MonitoredParts.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                var parts = effectiveMonitoredParts.Split(',', StringSplitOptions.RemoveEmptyEntries)
                     .Select(p => p.Trim())
                     .OrderBy(p => p switch
                     {
