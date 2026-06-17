@@ -1675,6 +1675,48 @@ public static class DatabaseInitializer
             Console.WriteLine($"[Sportarr] Warning: Could not clean up incomplete tasks: {ex.Message}");
         }
 
+        // Recover downloads stranded in the "Importing" state.
+        // The import sets Status = Importing and commits it before moving the
+        // file; the terminal Imported (or Failed) status is only written once the
+        // import finishes. If the process is killed in between — a crash, or the
+        // user restarting the container/host mid-import — the row is left at
+        // Importing forever. Nothing in the monitor's poll loop transitions a row
+        // OUT of Importing, so the "Importing to library..." badge sticks for days
+        // and the activity count never drops. On boot, reconcile each stranded
+        // row: if the event already has a file on disk the import effectively
+        // finished, so mark it Imported; otherwise hand it back to the monitor as
+        // Completed so the (idempotent) import is retried.
+        try
+        {
+            var stuckImports = await db.DownloadQueue
+                .Where(d => d.Status == DownloadStatus.Importing)
+                .ToListAsync();
+
+            if (stuckImports.Count > 0)
+            {
+                Console.WriteLine($"[Sportarr] Found {stuckImports.Count} download(s) stranded in 'Importing' from a previous session - recovering...");
+                foreach (var item in stuckImports)
+                {
+                    var eventHasFile = await db.EventFiles.AnyAsync(f => f.EventId == item.EventId && f.Exists);
+                    if (eventHasFile)
+                    {
+                        item.Status = DownloadStatus.Imported;
+                        item.ImportedAt ??= DateTime.UtcNow;
+                    }
+                    else
+                    {
+                        item.Status = DownloadStatus.Completed;
+                    }
+                }
+                await db.SaveChangesAsync();
+                Console.WriteLine($"[Sportarr] Recovered {stuckImports.Count} stranded import(s)");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Sportarr] Warning: Could not recover stranded imports: {ex.Message}");
+        }
+
         // Drop the retired Event Mapping tables. The feature (Sportarr-API powered
         // release-name matching) was removed; these tables are no longer referenced
         // by any model, service, or endpoint. SQLite DROP TABLE IF EXISTS is a no-op
