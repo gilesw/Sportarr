@@ -427,12 +427,15 @@ public class DownloadClientService : IDownloadClientService
                 DownloadClientType.QBittorrent => await ChangeCategoryQBittorrentAsync(config, downloadId, category),
                 DownloadClientType.Decypharr => await ChangeCategoryDecypharrAsync(config, downloadId, category),
                 // Deluge moves the torrent to a label (its category equivalent),
-                // creating the label first if needed. qBittorrent and Deluge are
-                // the clients with API-manageable categories that support this.
+                // creating the label first if needed.
                 DownloadClientType.Deluge => await ChangeCategoryDelugeAsync(config, downloadId, category),
-                // DecypharrUsenet uses SABnzbd API which doesn't support category changes.
-                // Transmission/rTorrent/Vuze categorize by download directory or a
-                // free-form label (no create step) and aren't wired here.
+                // rTorrent uses the free-form custom1 label (no create step).
+                DownloadClientType.RTorrent => await ChangeCategoryRTorrentAsync(config, downloadId, category),
+                // Transmission (and Vuze, which speaks the Transmission RPC) uses
+                // per-torrent labels (3.0+); older daemons ignore the field.
+                DownloadClientType.Transmission => await ChangeCategoryTransmissionAsync(config, downloadId, category),
+                // Usenet clients (SABnzbd/NZBGet/DecypharrUsenet/NZBdav) use
+                // server-defined categories and don't support a post-import move.
                 _ => false
             };
 
@@ -893,6 +896,18 @@ public class DownloadClientService : IDownloadClientService
     private async Task<bool> ChangeCategoryDelugeAsync(DownloadClient config, string downloadId, string category)
     {
         var client = GetDelugeClient(config);
+        return await client.SetCategoryAsync(config, downloadId, category);
+    }
+
+    private async Task<bool> ChangeCategoryRTorrentAsync(DownloadClient config, string downloadId, string category)
+    {
+        var client = GetRTorrentClient(config);
+        return await client.SetCategoryAsync(config, downloadId, category);
+    }
+
+    private async Task<bool> ChangeCategoryTransmissionAsync(DownloadClient config, string downloadId, string category)
+    {
+        var client = GetTransmissionClient(config);
         return await client.SetCategoryAsync(config, downloadId, category);
     }
 

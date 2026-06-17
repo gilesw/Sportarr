@@ -186,6 +186,42 @@ public class TransmissionClient
     }
 
     /// <summary>
+    /// Move a torrent to a category (the post-import category move). Transmission
+    /// has no qBittorrent-style category, so this uses per-torrent labels
+    /// (Transmission 3.0+); an empty category clears the labels. Older daemons
+    /// (and some Vuze builds) without label support ignore the field harmlessly.
+    /// </summary>
+    public async Task<bool> SetCategoryAsync(DownloadClient config, string hash, string category)
+    {
+        try
+        {
+            ConfigureClient(config);
+
+            var torrents = await GetTorrentsAsync(config);
+            var torrent = torrents?.FirstOrDefault(t => t.HashString.Equals(hash, StringComparison.OrdinalIgnoreCase));
+            if (torrent == null)
+            {
+                _logger.LogWarning("[Transmission] Torrent {Hash} not found - cannot set category '{Category}'", hash, category);
+                return false;
+            }
+
+            var setArgs = new Dictionary<string, object>
+            {
+                ["ids"] = new[] { torrent.Id },
+                ["labels"] = string.IsNullOrWhiteSpace(category) ? Array.Empty<string>() : new[] { category }
+            };
+
+            var response = await SendRpcRequestAsync(config, "torrent-set", setArgs);
+            return response != null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[Transmission] Error setting category '{Category}' on torrent {Hash}", category, hash);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Set per-torrent seeding configuration via Transmission's torrent-set RPC.
     /// </summary>
     public async Task SetTorrentSeedingConfigurationAsync(DownloadClient config, string hash, double? seedRatioLimit, int? seedTimeLimitMinutes)
