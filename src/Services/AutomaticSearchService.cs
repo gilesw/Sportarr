@@ -955,6 +955,26 @@ public class AutomaticSearchService : IAutomaticSearchService
                         upgradeReason = "not better than existing";
                     }
 
+                    // NET-UPGRADE GUARD (automatic grabs only): the import step compares the
+                    // TOTAL score (quality + custom format) and refuses anything that is not
+                    // strictly higher than the existing file (FileImportService), and RSS sync
+                    // already does the same. The quality-only isQualityUpgrade check above can
+                    // approve a higher-resolution release whose total still sits below an
+                    // existing file boosted by a custom format (e.g. a +2000 release group),
+                    // so Sportarr would grab and download it only for the importer to throw it
+                    // away as "not an upgrade." Mirror the import's total-score rule here so we
+                    // never waste a download. Manual searches keep the user's explicit choice.
+                    if (shouldUpgrade && !isManualSearch)
+                    {
+                        var existingTotalScore = existingQualityScore + existingFormatScore;
+                        var newReleaseTotalScore = newReleaseQualityScore + newReleaseFormatScore;
+                        if (newReleaseTotalScore <= existingTotalScore)
+                        {
+                            shouldUpgrade = false;
+                            upgradeReason = $"not a net upgrade (existing total {existingTotalScore} >= new total {newReleaseTotalScore})";
+                        }
+                    }
+
                     if (!shouldUpgrade)
                     {
                         result.Success = false;
