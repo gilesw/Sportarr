@@ -454,6 +454,9 @@ export default function NotificationsSettings({ showAdvanced = false }: Notifica
                       {notification.onRename && (
                         <span className="px-2 py-1 bg-purple-900/30 text-purple-400 rounded">On Rename</span>
                       )}
+                      {notification.onEventFileDelete && (
+                        <span className="px-2 py-1 bg-rose-900/30 text-rose-400 rounded">On Delete</span>
+                      )}
                       {notification.onHealthIssue && (
                         <span className="px-2 py-1 bg-red-900/30 text-red-400 rounded">Health Issues</span>
                       )}
