@@ -121,23 +121,23 @@ const notificationTemplates: NotificationTemplate[] = [
   {
     name: 'Plex Media Server',
     implementation: 'Plex',
-    description: 'Refresh Plex library when files are imported',
+    description: 'Refresh Plex library when files are imported or deleted',
     icon: '🎬',
-    fields: ['host', 'apiKey', 'updateLibrary', 'usePartialScan', 'pathMapFrom', 'pathMapTo', 'onDownload', 'onUpgrade', 'onRename']
+    fields: ['host', 'apiKey', 'updateLibrary', 'usePartialScan', 'pathMapFrom', 'pathMapTo', 'onDownload', 'onUpgrade', 'onRename', 'onEventFileDelete']
   },
   {
     name: 'Jellyfin',
     implementation: 'Jellyfin',
-    description: 'Refresh Jellyfin library when files are imported',
+    description: 'Refresh Jellyfin library when files are imported or deleted',
     icon: '🎞️',
-    fields: ['host', 'apiKey', 'updateLibrary', 'usePartialScan', 'pathMapFrom', 'pathMapTo', 'onDownload', 'onUpgrade', 'onRename']
+    fields: ['host', 'apiKey', 'updateLibrary', 'usePartialScan', 'pathMapFrom', 'pathMapTo', 'onDownload', 'onUpgrade', 'onRename', 'onEventFileDelete']
   },
   {
     name: 'Emby',
     implementation: 'Emby',
-    description: 'Refresh Emby library when files are imported',
+    description: 'Refresh Emby library when files are imported or deleted',
     icon: '📺',
-    fields: ['host', 'apiKey', 'updateLibrary', 'usePartialScan', 'pathMapFrom', 'pathMapTo', 'onDownload', 'onUpgrade', 'onRename']
+    fields: ['host', 'apiKey', 'updateLibrary', 'usePartialScan', 'pathMapFrom', 'pathMapTo', 'onDownload', 'onUpgrade', 'onRename', 'onEventFileDelete']
   }
 ];
 

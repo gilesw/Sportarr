@@ -124,6 +124,10 @@ public class FileImportService : IFileImportService
         string? transferredDestPath = null;
         string? transferSourcePath = null;
 
+        // Old file path removed when this import is an upgrade, captured so we can
+        // fire an OnEventFileDeleteForUpgrade notification once the import commits.
+        string? upgradedOldFilePath = null;
+
         try
         {
             // Get event with related league data (needed for folder structure)
@@ -405,6 +409,7 @@ public class FileImportService : IFileImportService
                 // Marking Exists=false left phantom records that accumulated on repeated upgrades
                 // and showed as duplicate files in the UI if anything went wrong.
                 _db.EventFiles.Remove(upgradedFile);
+                upgradedOldFilePath = upgradedFile.FilePath;
 
                 // Record the removal on the event's timeline so the history shows
                 // the full chain (old file deleted when the upgrade came in),
@@ -585,6 +590,34 @@ public class FileImportService : IFileImportService
             {
                 // Don't fail the import if notifications fail
                 _logger.LogWarning(ex, "[Import] Failed to send notifications about import: {Error}", ex.Message);
+            }
+
+            // When this import replaced an older file, tell webhooks / media servers
+            // the old file was removed (parity with the manual delete path). Media
+            // servers already got refreshed for the new file by OnDownload above, so
+            // this only matters to consumers that subscribe to delete events.
+            if (!string.IsNullOrEmpty(upgradedOldFilePath))
+            {
+                try
+                {
+                    await _notificationService.SendNotificationAsync(
+                        NotificationTrigger.OnEventFileDeleteForUpgrade,
+                        $"Deleted for upgrade: {eventInfo.Title}",
+                        $"Old file: {Path.GetFileName(upgradedOldFilePath)}",
+                        new Dictionary<string, object>
+                        {
+                            { "eventId", eventInfo.Id },
+                            { "eventTitle", eventInfo.Title ?? "" },
+                            { "league", eventInfo.League?.Name ?? "" },
+                            { "sport", eventInfo.Sport ?? "" },
+                            { "filePath", upgradedOldFilePath }
+                        },
+                        eventInfo.League?.Tags);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "[Import] Failed to send upgrade-delete notification: {Error}", ex.Message);
+                }
             }
 
             // Only delete source folder locally when in MOVE mode
