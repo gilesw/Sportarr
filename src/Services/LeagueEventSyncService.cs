@@ -1352,6 +1352,18 @@ public class LeagueEventSyncService
                     episodeNumberChanged = true;
                     _logger.LogInformation("[League Event Sync] Corrected episode number for {Title}: E{Old} -> E{New} (synced with API)",
                         apiEvent.Title, oldEpisodeNumber, correctEpisodeNumber);
+
+                    // Flag the season so the rename pass runs - the file on disk still
+                    // carries the OLD episode number and must be renamed to match.
+                    // This is the F1-cancellation case: the hub drops a round and the
+                    // surviving events shift numbers WITHOUT a date change, so the
+                    // date-change trigger above never fires and the files would
+                    // otherwise be left stale (the event then reads as not-downloaded
+                    // and gets needlessly re-searched).
+                    if (!string.IsNullOrEmpty(apiEvent.Season))
+                    {
+                        _seasonsNeedingRenumber.Add((league.Id, apiEvent.Season));
+                    }
                 }
             }
 
