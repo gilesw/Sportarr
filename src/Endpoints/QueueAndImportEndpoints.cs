@@ -91,12 +91,15 @@ app.MapGet("/api/activity/counts", async (SportarrDbContext db) =>
         .Where(dq => dq.Status != DownloadStatus.Imported)
         .CountAsync();
 
-    // Count pending imports ("No match found" / manual-import rows). These show on
-    // the Activity > Queue tab alongside the download queue, so the sidebar badge
-    // (queueCount + pendingImportCount) matches the total the user sees there.
-    // Without this, deleting a pending import dropped the Queue tab number but left
-    // the sidebar count unchanged, which read as a stuck/wrong count.
-    var pendingImportCount = await db.PendingImports.CountAsync();
+    // Count pending imports ("No match found" / manual-import rows). Only the ones
+    // still awaiting action (Status == Pending) — which is exactly what GET
+    // /api/pending-imports returns and what the Activity > Queue tab shows. Accepted
+    // imports stay in the table as Status == Completed (and Importing/Rejected linger
+    // too); counting all of them inflated the sidebar badge with rows the user can't
+    // see or remove (the reported "queue is empty but the badge still shows 257").
+    var pendingImportCount = await db.PendingImports
+        .Where(pi => pi.Status == PendingImportStatus.Pending)
+        .CountAsync();
 
     // Count blocklist items
     var blocklistCount = await db.Blocklist.CountAsync();
