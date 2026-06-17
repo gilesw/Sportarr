@@ -43,6 +43,7 @@ public class SportarrDbContext : DbContext
     public DbSet<SystemEvent> SystemEvents => Set<SystemEvent>();
     public DbSet<RemotePathMapping> RemotePathMappings => Set<RemotePathMapping>();
     public DbSet<GrabHistory> GrabHistory => Set<GrabHistory>();
+    public DbSet<EventFileHistory> EventFileHistory => Set<EventFileHistory>();
 
     // Release cache for RSS-first search strategy
     public DbSet<ReleaseCache> ReleaseCache => Set<ReleaseCache>();
@@ -977,6 +978,22 @@ public class SportarrDbContext : DbContext
             entity.HasIndex(h => h.EventId);
             entity.HasIndex(h => h.ImportedAt);
             entity.HasIndex(h => h.DestinationPath); // For file lookup operations
+        });
+
+        // EventFileHistory configuration - records file removals for the timeline
+        modelBuilder.Entity<EventFileHistory>(entity =>
+        {
+            entity.HasKey(h => h.Id);
+            entity.Property(h => h.SourceTitle).HasMaxLength(1000);
+            entity.Property(h => h.Quality).HasMaxLength(100);
+            entity.Property(h => h.Reason).HasMaxLength(500);
+            // Keep the row after the event is deleted (history is informational).
+            entity.HasOne(h => h.Event)
+                  .WithMany()
+                  .HasForeignKey(h => h.EventId)
+                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(h => h.EventId);
+            entity.HasIndex(h => h.Date);
         });
 
         // GrabHistory configuration - stores original release info for re-grabbing

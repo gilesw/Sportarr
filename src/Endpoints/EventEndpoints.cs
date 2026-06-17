@@ -320,6 +320,18 @@ app.MapDelete("/api/events/{eventId:int}/files/{fileId:int}", async (
     // Remove from database
     db.Remove(file);
 
+    // Record the removal on the event's history timeline.
+    db.EventFileHistory.Add(new EventFileHistory
+    {
+        EventId = eventId,
+        Type = EventFileHistoryType.Deleted,
+        SourceTitle = Path.GetFileName(file.FilePath) ?? file.FilePath,
+        Quality = file.Quality,
+        Reason = deletedFromDisk ? "Deleted by user" : "Removed from library (file already gone)",
+        Part = file.PartName,
+        Date = DateTime.UtcNow
+    });
+
     // Update event's HasFile status
     var remainingFiles = evt.Files.Where(f => f.Id != fileId && f.Exists).ToList();
     if (!remainingFiles.Any())

@@ -405,6 +405,20 @@ public class FileImportService : IFileImportService
                 // Marking Exists=false left phantom records that accumulated on repeated upgrades
                 // and showed as duplicate files in the UI if anything went wrong.
                 _db.EventFiles.Remove(upgradedFile);
+
+                // Record the removal on the event's timeline so the history shows
+                // the full chain (old file deleted when the upgrade came in),
+                // matching how the other *arr apps log upgrades.
+                _db.EventFileHistory.Add(new EventFileHistory
+                {
+                    EventId = eventInfo.Id,
+                    Type = EventFileHistoryType.DeletedForUpgrade,
+                    SourceTitle = System.IO.Path.GetFileName(upgradedFile.FilePath) ?? upgradedFile.FilePath,
+                    Quality = upgradedFile.Quality,
+                    Reason = $"Upgraded to {qualityString}",
+                    Part = upgradedFile.PartName,
+                    Date = DateTime.UtcNow
+                });
             }
 
             // Check free space

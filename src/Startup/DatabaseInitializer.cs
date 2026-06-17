@@ -770,6 +770,38 @@ public static class DatabaseInitializer
             Console.WriteLine($"[Sportarr] Warning: Could not verify EventFiles table: {ex.Message}");
         }
 
+        // Ensure EventFileHistory table exists (per-event timeline: file removals).
+        // Recent schema changes are applied here rather than via EF migrations.
+        try
+        {
+            var checkTableSql = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='EventFileHistory'";
+            var tableExists = db.Database.SqlQueryRaw<int>(checkTableSql).AsEnumerable().FirstOrDefault();
+
+            if (tableExists == 0)
+            {
+                Console.WriteLine("[Sportarr] EventFileHistory table missing - creating it now...");
+                db.Database.ExecuteSqlRaw(@"
+                    CREATE TABLE ""EventFileHistory"" (
+                        ""Id"" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                        ""EventId"" INTEGER NULL,
+                        ""Type"" INTEGER NOT NULL,
+                        ""SourceTitle"" TEXT NULL,
+                        ""Quality"" TEXT NULL,
+                        ""Reason"" TEXT NULL,
+                        ""Part"" TEXT NULL,
+                        ""Date"" TEXT NOT NULL,
+                        CONSTRAINT ""FK_EventFileHistory_Events_EventId"" FOREIGN KEY (""EventId"") REFERENCES ""Events"" (""Id"") ON DELETE SET NULL
+                    )");
+                db.Database.ExecuteSqlRaw(@"CREATE INDEX ""IX_EventFileHistory_EventId"" ON ""EventFileHistory"" (""EventId"")");
+                db.Database.ExecuteSqlRaw(@"CREATE INDEX ""IX_EventFileHistory_Date"" ON ""EventFileHistory"" (""Date"")");
+                Console.WriteLine("[Sportarr] EventFileHistory table created successfully");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Sportarr] Warning: Could not verify EventFileHistory table: {ex.Message}");
+        }
+
         // Ensure PendingImports table exists (for external download detection feature)
         try
         {
