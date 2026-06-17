@@ -1107,6 +1107,15 @@ public class QBittorrentClient
                 return false;
             }
 
+            // qBittorrent's setCategory rejects an unknown category with 409, so the
+            // move silently fails until the user creates it by hand. Create it first
+            // (no-op if it already exists), matching how the other *arr apps behave.
+            // Skipped for the empty category, which just clears the torrent's category.
+            if (!string.IsNullOrWhiteSpace(category))
+            {
+                await EnsureCategoryExistsAsync(config, baseUrl, category);
+            }
+
             var content = new FormUrlEncodedContent(new[]
             {
                 new KeyValuePair<string, string>("hashes", hash),
