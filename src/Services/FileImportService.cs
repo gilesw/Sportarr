@@ -140,6 +140,17 @@ public class FileImportService : IFileImportService
                 throw new Exception($"Event {download.EventId} not found");
             }
 
+            // Point the download's Event navigation at the instance we just loaded.
+            // The background monitor reuses one scoped DbContext across every download
+            // in a poll and Includes each row's Event; when a sibling import fails the
+            // catch below detaches that shared Event, leaving this download's nav
+            // referencing a now-detached duplicate. EF then hits "another instance with
+            // the same key value for {'Id'} is already being tracked" while saving the
+            // import — AFTER the file is already on disk — which fails the import and
+            // loops forever. Re-binding to the tracked instance keeps a single Event in
+            // the change tracker. No-op for the manual-import endpoints (same instance).
+            download.Event = eventInfo;
+
             // Get media management settings
             var settings = await GetMediaManagementSettingsAsync();
 
