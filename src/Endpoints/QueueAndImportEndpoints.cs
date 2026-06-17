@@ -91,12 +91,20 @@ app.MapGet("/api/activity/counts", async (SportarrDbContext db) =>
         .Where(dq => dq.Status != DownloadStatus.Imported)
         .CountAsync();
 
+    // Count pending imports ("No match found" / manual-import rows). These show on
+    // the Activity > Queue tab alongside the download queue, so the sidebar badge
+    // (queueCount + pendingImportCount) matches the total the user sees there.
+    // Without this, deleting a pending import dropped the Queue tab number but left
+    // the sidebar count unchanged, which read as a stuck/wrong count.
+    var pendingImportCount = await db.PendingImports.CountAsync();
+
     // Count blocklist items
     var blocklistCount = await db.Blocklist.CountAsync();
 
     return Results.Ok(new
     {
         queueCount,
+        pendingImportCount,
         blocklistCount
     });
 });
