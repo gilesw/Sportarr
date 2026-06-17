@@ -1674,6 +1674,20 @@ public static class DatabaseInitializer
         {
             Console.WriteLine($"[Sportarr] Warning: Could not clean up incomplete tasks: {ex.Message}");
         }
+
+        // Drop the retired Event Mapping tables. The feature (Sportarr-API powered
+        // release-name matching) was removed; these tables are no longer referenced
+        // by any model, service, or endpoint. SQLite DROP TABLE IF EXISTS is a no-op
+        // on databases that never had them.
+        try
+        {
+            db.Database.ExecuteSqlRaw(@"DROP TABLE IF EXISTS ""EventMappings""");
+            db.Database.ExecuteSqlRaw(@"DROP TABLE IF EXISTS ""SubmittedMappingRequests""");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Sportarr] Warning: Could not drop retired Event Mapping tables: {ex.Message}");
+        }
     }
     Console.WriteLine("[Sportarr] Database migrations applied successfully");
 

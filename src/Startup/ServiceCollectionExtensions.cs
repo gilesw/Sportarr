@@ -286,7 +286,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<CustomFormatService>();
         services.AddScoped<TrashGuideSyncService>();
         services.AddScoped<SeasonSearchService>();
-        services.AddScoped<EventMappingService>();
 
         return services;
     }
@@ -352,7 +351,6 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<PendingReleaseReaperService>();
         services.AddHostedService<TvScheduleSyncService>();
         services.AddHostedService<FileWatcherService>();
-        services.AddHostedService<EventMappingSyncBackgroundService>();
         // LeagueEventAutoSyncService (24h full league walk) is deliberately
         // NOT registered on this branch: the hub changes poller below is
         // being soak-tested as the sole ongoing event ingest. Initial league

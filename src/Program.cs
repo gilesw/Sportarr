@@ -792,9 +792,6 @@ app.MapSonarrConfigEndpoints();
 app.MapSonarrIndexerEndpoints();
 app.MapSonarrDownloadClientEndpoint();
 
-// Event mapping (Sportarr-API powered release name matching) -------------
-app.MapEventMappingEndpoints();
-
 // Fallback to index.html for SPA routing
 app.MapFallbackToFile("index.html");
 
