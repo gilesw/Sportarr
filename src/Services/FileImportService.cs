@@ -117,6 +117,13 @@ public class FileImportService : IFileImportService
         download.Status = DownloadStatus.Importing;
         await _db.SaveChangesAsync();
 
+        // Track the file we transfer this run so the catch can remove it if the
+        // import fails after the transfer — otherwise a half-finished import
+        // leaves an untracked copy in the library (duplicate files on disk that
+        // never get cleaned up or recorded).
+        string? transferredDestPath = null;
+        string? transferSourcePath = null;
+
         try
         {
             // Get event with related league data (needed for folder structure)
@@ -417,6 +424,11 @@ public class FileImportService : IFileImportService
             // Move or copy file (old file already deleted above if this is an upgrade)
             await TransferFileAsync(sourceFile, destinationPath, settings);
 
+            // Record what we just transferred so a later failure in this method
+            // can roll the file back instead of leaving an orphan in the library.
+            transferSourcePath = sourceFile;
+            transferredDestPath = destinationPath;
+
             // Set permissions (Linux/macOS only)
             if (settings.SetPermissions && !RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
@@ -592,6 +604,26 @@ public class FileImportService : IFileImportService
             {
                 if (!ReferenceEquals(entry.Entity, download))
                     entry.State = EntityState.Detached;
+            }
+
+            // Roll back the file we transferred this run. Without this, an import
+            // that transfers the file and then fails leaves an untracked copy in
+            // the library — the "multiple copies of the same event on disk" with
+            // no history. Only delete it when the source still exists (a copy or
+            // hardlink, or a move that didn't complete) so we never destroy the
+            // only copy of a moved file; the next import attempt re-transfers it.
+            if (!string.IsNullOrEmpty(transferredDestPath) && File.Exists(transferredDestPath) &&
+                !string.IsNullOrEmpty(transferSourcePath) && File.Exists(transferSourcePath))
+            {
+                try
+                {
+                    File.Delete(transferredDestPath);
+                    _logger.LogInformation("[Import] Rolled back transferred file after failed import: {Path}", transferredDestPath);
+                }
+                catch (Exception cleanupEx)
+                {
+                    _logger.LogWarning(cleanupEx, "[Import] Could not roll back transferred file after failed import: {Path}", transferredDestPath);
+                }
             }
 
             // Update status to failed
