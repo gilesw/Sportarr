@@ -1121,6 +1121,24 @@ public class FileImportService : IFileImportService
                         "Hardlinks require both the download and library paths to live under a single shared volume/mount.",
                         Path.GetDirectoryName(source), Path.GetDirectoryName(destination));
                 }
+                else if (message.Contains("operation not permitted") ||
+                         message.Contains("permission denied"))
+                {
+                    // "Operation not permitted" (EPERM) on an otherwise valid same-volume
+                    // hardlink is almost always the kernel's fs.protected_hardlinks guard:
+                    // a non-root process may only hardlink a file it OWNS or has write
+                    // access to. The download file is typically owned by the download
+                    // client's user, so Sportarr's user is refused. (Running `ln` via
+                    // `docker exec` succeeds because that runs as root, which is exempt -
+                    // it is not a sign the app should be able to link it.) Falls back to
+                    // copy, which works but uses extra disk and isn't instant.
+                    _logger.LogWarning("[Transfer] Hardlink failed (permission denied) - falling back to copy. " +
+                        "The OS blocked the hardlink (fs.protected_hardlinks): Sportarr's user must OWN or have " +
+                        "write access to the source file '{Source}'. Fix by aligning the download client and Sportarr " +
+                        "to the same PUID/PGID and a group-writable umask (e.g. 002) so both share ownership of the " +
+                        "downloads, or set 'sysctl fs.protected_hardlinks=0' on the host. Until then imports copy " +
+                        "instead of hardlinking.", source);
+                }
                 else
                 {
                     _logger.LogWarning(ex, "[Transfer] Hardlink failed - falling back to copy");
