@@ -157,4 +157,102 @@ public class ReleaseMatchScorerTests
 
         score.Should().Be(0, because: "a Porsche Supercup support-series release must not match the F1 Monaco GP");
     }
+
+    /// <summary>
+    /// User-reported case: searching "UFC Freedom 250 Topuria vs Gaethje" the broad
+    /// fallback query "UFC 2026" returned unrelated UFC content and Sportarr grabbed
+    /// "UFC.Road.to.UFC.5.2026.EP02" - a different, episodic series that shares only
+    /// the org and the year. It MUST score 0 (rejected), not ride org+year to the
+    /// auto-grab threshold.
+    /// </summary>
+    [Fact]
+    public void UfcEvent_RoadToUfcEpisode_ScoresZero()
+    {
+        var evt = new Event
+        {
+            Id = 1,
+            Title = "UFC Freedom 250 Topuria vs Gaethje",
+            Sport = "Fighting",
+            EventDate = new DateTime(2026, 6, 15, 2, 0, 0, DateTimeKind.Utc),
+            League = new League { Id = 1, Name = "UFC", Sport = "Fighting" }
+        };
+
+        var releaseTitle = "UFC.Road.to.UFC.5.2026.EP02.WEB-DL.H264.Fight-BB";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().Be(0, because: "Road to UFC 5 EP02 is a different series sharing only the org and year - it must not match UFC Freedom 250");
+    }
+
+    /// <summary>
+    /// Negative case: a different week's numbered card from the same year must also
+    /// be rejected. The event number is the strongest identity signal.
+    /// </summary>
+    [Fact]
+    public void UfcEvent_DifferentNumberedCard_ScoresZero()
+    {
+        var evt = new Event
+        {
+            Id = 1,
+            Title = "UFC Freedom 250 Topuria vs Gaethje",
+            Sport = "Fighting",
+            EventDate = new DateTime(2026, 6, 15, 2, 0, 0, DateTimeKind.Utc),
+            League = new League { Id = 1, Name = "UFC", Sport = "Fighting" }
+        };
+
+        var releaseTitle = "UFC.318.Smith.vs.Jones.2026.1080p.WEB-DL.H264";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().Be(0, because: "UFC 318 is a different card from UFC (Freedom) 250 - wrong event number must hard-reject");
+    }
+
+    /// <summary>
+    /// Positive case: the correct release for the same event, named by its number,
+    /// must still match even though the event title carries an extra word ("Freedom")
+    /// between "UFC" and the number.
+    /// </summary>
+    [Fact]
+    public void UfcEvent_CorrectNumberedRelease_ScoresAboveMinimum()
+    {
+        var evt = new Event
+        {
+            Id = 1,
+            Title = "UFC Freedom 250 Topuria vs Gaethje",
+            Sport = "Fighting",
+            EventDate = new DateTime(2026, 6, 15, 2, 0, 0, DateTimeKind.Utc),
+            League = new League { Id = 1, Name = "UFC", Sport = "Fighting" }
+        };
+
+        var releaseTitle = "UFC.250.Topuria.vs.Gaethje.2026.1080p.WEB-DL.H264";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
+            because: "the matching event number plus both fighters is the correct release and must pass");
+    }
+
+    /// <summary>
+    /// Positive case: a fighter-named event without a number must still match a
+    /// release named by its headliners (no number on either side).
+    /// </summary>
+    [Fact]
+    public void UfcFightNight_HeadlinerNamedRelease_ScoresAboveMinimum()
+    {
+        var evt = new Event
+        {
+            Id = 1,
+            Title = "UFC Fight Night Whittaker vs Aliskerov",
+            Sport = "Fighting",
+            EventDate = new DateTime(2026, 6, 22, 2, 0, 0, DateTimeKind.Utc),
+            League = new League { Id = 1, Name = "UFC", Sport = "Fighting" }
+        };
+
+        var releaseTitle = "UFC.Fight.Night.Whittaker.vs.Aliskerov.2026.1080p.WEB-DL.H264";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
+            because: "both headliner surnames appear in the release for a numberless Fight Night event");
+    }
 }

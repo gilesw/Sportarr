@@ -254,7 +254,11 @@ public class ReleaseMatchScorer
     // Fighting-event identity regexes - hit per release for UFC/Bellator/PFL events.
     private static readonly Regex _dwcsEventRegex = new(@"(?:dana\s*white|dwcs|contender\s*series).*?(?:s(\d+)e(\d+)|season\s*(\d+).*?episode\s*(\d+))", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex _dwcsReleaseRegex = new(@"(?:dana\s*white|dwcs|contender\s*series).*?s(\d+)e(\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-    private static readonly Regex _fightingNumberRegex = new(@"(?:ufc|bellator|pfl)\s*(?:fight\s*night\s*)?(\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // Event number after the org keyword. The number can sit a few words after the
+    // org ("UFC Freedom 250", "UFC on ESPN 50"), so allow a short run of non-digits
+    // in between. Capped at 1-3 digits with a trailing boundary so it never latches
+    // onto a 4-digit year ("UFC 2026") or a resolution tag ("1080p", "4K").
+    private static readonly Regex _fightingNumberRegex = new(@"\b(?:ufc|bellator|pfl)\b[^\d]{0,25}?(\d{1,3})\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex _fightNightRegex = new(@"fight\s*night", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex _vsFightersRegex = new(@"[:\s]([a-z]+)\s*(?:vs|v)\s*([a-z]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -1218,6 +1222,10 @@ public class ReleaseMatchScorer
         var normalizedEvent = NormalizeTitle(eventTitle);
         var score = 0;
         var hasEventIdentifier = false;
+        // Tracks whether the release matched something event-specific (the event
+        // number, a headliner fighter, or a distinctive title word) rather than
+        // just the org and year. Used by the relevance floor at the bottom.
+        var releaseMatchedIdentity = false;
 
         // === DANA WHITE'S CONTENDER SERIES (DWCS) - Season/Episode based ===
         // Event title: "Dana White's Contender Series S07E01" or "DWCS Season 7 Episode 1"
@@ -1237,7 +1245,10 @@ public class ReleaseMatchScorer
                 var releaseEpisode = dwcsReleaseMatch.Groups[2].Value;
 
                 if (releaseSeason == eventSeason && releaseEpisode == eventEpisode)
+                {
                     score += 30; // Strong match - correct season and episode
+                    releaseMatchedIdentity = true;
+                }
                 else if (releaseSeason == eventSeason)
                     score -= 20; // Same season but wrong episode
                 else
@@ -1271,6 +1282,7 @@ public class ReleaseMatchScorer
                 if (releaseNumber == eventNumber)
                 {
                     // Numbers match - but verify Fight Night vs PPV type matches
+                    releaseMatchedIdentity = true;
                     if (eventIsFightNight == releaseIsFightNight)
                         score += 25; // Perfect match
                     else
@@ -1278,14 +1290,16 @@ public class ReleaseMatchScorer
                 }
                 else
                 {
-                    score -= 30; // Wrong event number - definitely wrong event
+                    // Wrong event number - a different card. e.g. searching "UFC 250"
+                    // and getting "Road to UFC 5" (number 5) or a different week's
+                    // "UFC 318". The number is the strongest identity signal, so reject.
+                    return -50;
                 }
             }
-            else
-            {
-                // Event has a number but release doesn't - wrong release type
-                return -40;
-            }
+            // else: the release carries no number of its own. Don't reject outright —
+            // it may be named by its headliners instead ("UFC.Topuria.vs.Gaethje").
+            // Let the fighter / distinctive-word matching below decide, backed by the
+            // relevance floor.
         }
 
         // === Fighter name matching (for events named by headliners) ===
@@ -1301,9 +1315,15 @@ public class ReleaseMatchScorer
             var hasFighter2 = normalizedRelease.Contains(fighter2, StringComparison.OrdinalIgnoreCase);
 
             if (hasFighter1 && hasFighter2)
+            {
                 score += 15; // Both fighters match
+                releaseMatchedIdentity = true;
+            }
             else if (hasFighter1 || hasFighter2)
+            {
                 score += 5; // One fighter matches (might be on the card)
+                releaseMatchedIdentity = true;
+            }
         }
 
         // === Generic term matching (fallback for non-standard naming) ===
@@ -1311,11 +1331,26 @@ public class ReleaseMatchScorer
             .Where(w => w.Length > 3 && !IsCommonWord(w) && !IsFightingCommonWord(w))
             .ToList();
 
-        if (eventWords.Count > 0 && score == 0)
+        if (eventWords.Count > 0)
         {
             var matchCount = eventWords.Count(w => normalizedRelease.Contains(w, StringComparison.OrdinalIgnoreCase));
-            score += (int)(10.0 * matchCount / eventWords.Count);
+            if (matchCount > 0)
+            {
+                releaseMatchedIdentity = true;
+                if (score == 0)
+                    score += (int)(10.0 * matchCount / eventWords.Count);
+            }
         }
+
+        // === Relevance floor ===
+        // If the event has a usable identity (a number, headliner fighters, or
+        // distinctive title words) but the release matched NONE of it, the release
+        // only shares the org and the year - a different event. Reject it. This is
+        // what stops a broad fallback query like "UFC 2026" from grabbing unrelated
+        // cards (e.g. "Road to UFC 5 EP02") for "UFC Freedom 250 Topuria vs Gaethje".
+        var eventHasIdentity = hasEventIdentifier || vsMatch.Success || eventWords.Count > 0;
+        if (eventHasIdentity && !releaseMatchedIdentity)
+            return -50;
 
         return score;
     }
