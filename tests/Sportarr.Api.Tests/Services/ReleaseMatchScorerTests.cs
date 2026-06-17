@@ -330,4 +330,164 @@ public class ReleaseMatchScorerTests
 
         score.Should().Be(0, because: "a Monaco release is the wrong race for the Barcelona-Catalunya GP and must hard-reject");
     }
+
+    // ---- Same-country distinct-race matching (F1 revisits a country in a season) ----
+
+    private static Event F1Event(string title, int year, string? venue = null, string? location = null) => new Event
+    {
+        Id = 1,
+        Title = title,
+        Sport = "Motorsport",
+        Venue = venue,
+        Location = location,
+        EventDate = new DateTime(year, 6, 14, 13, 0, 0, DateTimeKind.Utc),
+        League = new League { Id = 1, Name = "Formula 1", Sport = "Motorsport" }
+    };
+
+    // NOTE: the release titles below are synthetic fixtures built from sport, year,
+    // circuit, and a generic source tag only. They intentionally carry no real
+    // release-group or broadcaster names.
+
+    /// <summary>
+    /// User-reported case: a whole-league search grabbed a Miami release for the
+    /// United States Grand Prix (Austin). Both are in the USA, so the country-level
+    /// check treated them as the same place. The event's venue (Austin) identifies
+    /// the real circuit, so a Miami release must not match.
+    /// </summary>
+    [Fact]
+    public void F1MiamiRelease_AgainstUnitedStatesGp_ScoresZero()
+    {
+        var evt = F1Event("United States Grand Prix - Race", 2026,
+            venue: "Circuit of the Americas", location: "Austin, USA");
+        var releaseTitle = "Formula1.2026.USA.Miami.Race.1080p.WEB-DL";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().Be(0, because: "the event venue is Austin, so a Miami release is the wrong US race");
+    }
+
+    /// <summary>
+    /// The actual United States GP release (named by its circuit, Austin/COTA) must
+    /// still match the event whose venue is Austin.
+    /// </summary>
+    [Fact]
+    public void F1AustinRelease_AgainstUnitedStatesGp_ScoresAboveMinimum()
+    {
+        var evt = F1Event("United States Grand Prix - Race", 2026,
+            venue: "Circuit of the Americas", location: "Austin, USA");
+        var releaseTitle = "Formula1.2026.USA.Austin.Race.1080p.WEB-DL";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
+            because: "Austin matches the event's Austin venue");
+    }
+
+    /// <summary>
+    /// User-reported case: a Barcelona release grabbed for the (Madrid) Spanish GP.
+    /// In 2026 the Spanish GP venue is Madrid, so a Barcelona release must not match.
+    /// </summary>
+    [Fact]
+    public void F1BarcelonaRelease_Against2026MadridSpanishGp_ScoresZero()
+    {
+        var evt = F1Event("Spanish Grand Prix - Race", 2026,
+            venue: "Madring", location: "Madrid, Spain");
+        var releaseTitle = "Formula1.2026.Spain.Barcelona.Race.1080p.WEB-DL";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().Be(0, because: "the 2026 Spanish GP venue is Madrid, so a Barcelona release is the wrong race");
+    }
+
+    /// <summary>
+    /// HISTORICAL correctness: pre-2026 the Spanish GP was at Barcelona, so a
+    /// Barcelona release MUST match an old Spanish GP whose venue is Barcelona. This
+    /// is the case the previous hardcoded "Spanish -> Madrid" mapping broke; keying
+    /// off the event's own venue gets it right for every season.
+    /// </summary>
+    [Fact]
+    public void F1BarcelonaRelease_AgainstHistoricalSpanishGp_ScoresAboveMinimum()
+    {
+        var evt = F1Event("Spanish Grand Prix - Race", 2025,
+            venue: "Circuit de Barcelona-Catalunya", location: "Barcelona, Spain");
+        var releaseTitle = "Formula1.2025.Spain.Barcelona.Race.1080p.WEB-DL";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
+            because: "pre-2026 the Spanish GP was at Barcelona, so the Barcelona release is correct");
+    }
+
+    /// <summary>
+    /// The Madrid release IS the 2026 Spanish GP and must still match.
+    /// </summary>
+    [Fact]
+    public void F1MadridRelease_AgainstSpanishGp_ScoresAboveMinimum()
+    {
+        var evt = F1Event("Spanish Grand Prix - Race", 2026,
+            venue: "Madring", location: "Madrid, Spain");
+        var releaseTitle = "Formula1.2026.Spain.Madrid.Race.1080p.WEB-DL";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
+            because: "Madrid matches the 2026 Spanish GP venue");
+    }
+
+    /// <summary>
+    /// A broad/demonym-named release ("Spanish GP", no city) is still permitted to
+    /// match - it names no specific circuit, so it falls through to the country-level
+    /// match instead of being rejected.
+    /// </summary>
+    [Fact]
+    public void F1BroadSpanishRelease_AgainstSpanishGp_ScoresAboveMinimum()
+    {
+        var evt = F1Event("Spanish Grand Prix - Race", 2026,
+            venue: "Madring", location: "Madrid, Spain");
+        var releaseTitle = "Formula1.2026.Spanish.Grand.Prix.Race.1080p.WEB-DL";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
+            because: "a release with no specific circuit must still match by country/title");
+    }
+
+    /// <summary>
+    /// The Miami release must still match the Miami GP event.
+    /// </summary>
+    [Fact]
+    public void F1MiamiRelease_AgainstMiamiGp_ScoresAboveMinimum()
+    {
+        var evt = F1Event("Miami Grand Prix - Race", 2026,
+            venue: "Miami International Autodrome", location: "Miami Gardens, USA");
+        var releaseTitle = "Formula1.2026.USA.Miami.Race.1080p.WEB-DL";
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
+            because: "the Miami release is exactly the Miami GP");
+    }
+
+    /// <summary>
+    /// A correctly-named Barcelona release must still match the Barcelona-Catalunya GP -
+    /// the circuit check only rejects cross-circuit matches, never the correct one. Both
+    /// the dotted and spaced naming shapes are covered, with and without a stored venue.
+    /// </summary>
+    [Theory]
+    [InlineData("Formula1.2026.Spain.Barcelona.Race.2160p.WEB-DL", true)]
+    [InlineData("Formula1 2026 Barcelona Grand Prix Race 2160p WEB-DL", true)]
+    [InlineData("Formula1.2026.Spain.Barcelona.Race.2160p.WEB-DL", false)]
+    [InlineData("Formula1 2026 Barcelona Grand Prix Race 2160p WEB-DL", false)]
+    public void F1BarcelonaRelease_AgainstBarcelonaGp_ScoresAboveMinimum(string releaseTitle, bool withVenue)
+    {
+        var evt = withVenue
+            ? F1Event("Barcelona-Catalunya Grand Prix - Race", 2026,
+                venue: "Circuit de Barcelona-Catalunya", location: "Barcelona, Spain")
+            : F1Event("Barcelona-Catalunya Grand Prix - Race", 2026);
+
+        var score = _scorer.CalculateMatchScore(releaseTitle, evt);
+
+        score.Should().BeGreaterThan(ReleaseMatchScorer.MinimumMatchScore,
+            because: "a Barcelona release must match the Barcelona-Catalunya GP (venue is a bonus, not required)");
+    }
 }

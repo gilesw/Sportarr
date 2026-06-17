@@ -218,6 +218,37 @@ public class ReleaseMatchScorer
             { "Sokol" } },
     };
 
+    // Distinct CIRCUITS in countries that host more than one race in a season, so
+    // the country-level location check can't tell them apart (F1: USA has Miami,
+    // Austin and Las Vegas; Spain has Barcelona and Madrid; Italy has Monza and
+    // Imola - plus MotoGP's extra Spanish/Italian rounds). Each inner array is one
+    // circuit and lists only its STABLE city/circuit aliases. Deliberately NO
+    // country demonyms ("Spanish", "Italian", "United States") and NO bare country
+    // names: a demonym like "Spanish GP" maps to a DIFFERENT circuit over time
+    // (Barcelona pre-2026, Madrid from 2026), so hardcoding it would break older
+    // seasons. Instead the event's actual circuit comes from its own Venue/Location
+    // (see GetLocationMatchScore), which is era-correct by definition; these groups
+    // only collapse alias spellings (Austin == COTA, Barcelona == Catalunya) so a
+    // release's city and the event's venue line up. Word-boundary matched.
+    private static readonly string[][] MotorsportRaceGroups = new[]
+    {
+        // United States
+        new[] { "miami", "miami gardens" },
+        new[] { "austin", "cota", "circuit of the americas" },
+        new[] { "las vegas", "vegas" },
+        // Spain
+        new[] { "barcelona", "catalunya", "montmelo" },
+        new[] { "madrid", "madring" },
+        new[] { "jerez" },
+        new[] { "valencia", "ricardo tormo" },
+        new[] { "aragon", "motorland" },
+        // Italy
+        new[] { "monza" },
+        new[] { "imola" },
+        new[] { "mugello" },
+        new[] { "misano" },
+    };
+
     // Compiled hot-path regexes. Every CalculateMatchScoreInternal call walks at
     // least four or five of these per release, and a search may evaluate thousands
     // of releases. Pre-compiling once avoids re-parsing the same patterns on every
@@ -300,6 +331,28 @@ public class ReleaseMatchScorer
         var normalizedToken = NormalizeTitle(token);
         if (string.IsNullOrEmpty(normalizedToken)) return false;
         return GetWordBoundaryRegex(normalizedToken).IsMatch(normalizedHaystack);
+    }
+
+    /// <summary>
+    /// Identify which same-country distinct-race groups a title belongs to (see
+    /// MotorsportRaceGroups). Returns the set of matching group indices; empty
+    /// when the title names no multi-race-country circuit (the common case).
+    /// </summary>
+    private HashSet<int> GetMotorsportRaceGroups(string normalizedText)
+    {
+        var groups = new HashSet<int>();
+        for (int i = 0; i < MotorsportRaceGroups.Length; i++)
+        {
+            foreach (var token in MotorsportRaceGroups[i])
+            {
+                if (ContainsLocationWord(normalizedText, token))
+                {
+                    groups.Add(i);
+                    break;
+                }
+            }
+        }
+        return groups;
     }
 
     /// <summary>
@@ -462,7 +515,7 @@ public class ReleaseMatchScorer
         // This prevents "Qatar Grand Prix" from matching "Brazil Grand Prix" releases
         if (IsMotorsport(eventSportPrefix))
         {
-            var locationScore = GetLocationMatchScore(releaseTitle, evt.Title);
+            var locationScore = GetLocationMatchScore(releaseTitle, evt);
             if (locationScore < 0)
                 return 0; // Wrong location - reject immediately
             score += locationScore; // 0-25 points for matching locations
@@ -758,10 +811,35 @@ public class ReleaseMatchScorer
     /// Returns NEGATIVE score if release contains a DIFFERENT known motorsport location.
     /// This prevents "Qatar Grand Prix" from matching "Brazil Grand Prix Sprint" releases.
     /// </summary>
-    private int GetLocationMatchScore(string releaseTitle, string eventTitle)
+    private int GetLocationMatchScore(string releaseTitle, Event evt)
     {
+        var eventTitle = evt.Title ?? "";
         var normalizedRelease = NormalizeTitle(releaseTitle);
         var normalizedEvent = NormalizeTitle(eventTitle);
+
+        // SAME-COUNTRY DISTINCT-CIRCUIT resolution, using the event's own circuit.
+        // Countries can host several races in one season (USA: Miami/Austin/Vegas;
+        // Spain: Barcelona/Madrid; Italy: Monza/Imola), which the country-level
+        // check below can't tell apart. We take the event's real circuit from its
+        // Venue/Location (era-correct: Barcelona for a 2015 Spanish GP, Madrid for a
+        // 2026 one - no hardcoded guess), plus its title, and compare against the
+        // circuit named in the release. This ONLY engages when the RELEASE names a
+        // specific circuit; a broad/demonym release ("Spanish GP", "Spain") names no
+        // circuit and falls through to the country-level match, so it still matches.
+        var releaseCircuits = GetMotorsportRaceGroups(normalizedRelease);
+        if (releaseCircuits.Count > 0)
+        {
+            var eventCircuits = GetMotorsportRaceGroups(
+                NormalizeTitle($"{eventTitle} {evt.Venue} {evt.Location}"));
+            if (eventCircuits.Count > 0)
+            {
+                // Release names a circuit and we know the event's circuit. If they
+                // disagree it's the wrong race; if they agree it's a strong, definite
+                // location match (so the correctly-named file is never ranked below a
+                // broadly-named one).
+                return releaseCircuits.Overlaps(eventCircuits) ? 25 : -50;
+            }
+        }
 
         // CRITICAL: ALWAYS check for conflicting locations FIRST
         // Even if "Sprint" matches, "Brazil Sprint" should NOT match "Qatar Sprint"
