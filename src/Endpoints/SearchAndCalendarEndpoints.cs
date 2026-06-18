@@ -62,23 +62,6 @@ app.MapPost("/api/search/queue", async (
     return Results.Ok(queueItem);
 });
 
-// API: Queue searches for all events in a league
-app.MapPost("/api/search/queue/league/{leagueId:int}", async (
-    int leagueId,
-    SearchQueueService searchQueueService,
-    ILogger<Program> logger) =>
-{
-    logger.LogInformation("[SEARCH QUEUE API] Queueing search for all events in league {LeagueId}", leagueId);
-
-    var queuedItems = await searchQueueService.QueueLeagueSearchAsync(leagueId);
-    return Results.Ok(new {
-        success = true,
-        message = $"Queued {queuedItems.Count} searches",
-        count = queuedItems.Count,
-        items = queuedItems
-    });
-});
-
 // API: Get status of a specific queued search
 app.MapGet("/api/search/queue/{queueId}", (
     string queueId,
